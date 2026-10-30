@@ -1,0 +1,3 @@
+ruff
+pyright
+types-lxml
