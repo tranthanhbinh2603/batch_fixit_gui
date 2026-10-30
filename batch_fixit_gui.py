@@ -1,5 +1,5 @@
-# Lệnh build EXE nhanh (Nuitka):
-# python -m nuitka --standalone --onefile --zig --enable-plugin=tk-inter --windows-icon-from-ico="batch_fixit.ico" --include-data-file="batch_fixit.ico=batch_fixit.ico" --windows-company-name="Batch FixIt Troubleshooter" --windows-product-name="Program Uninstall troubleshooter Batch Program" --windows-file-version=2.1.0.0 --windows-product-version=2.1.0.0 --windows-file-description="Program Uninstall troubleshooter Batch Program" --include-windows-runtime-dlls=no --windows-uac-admin --assume-yes-for-downloads --windows-console-mode=disable --output-filename=BatchFixIt.exe batch_fixit_gui.py
+# Build EXE tự động (tự dọn dẹp file rác và mở vị trí file): chạy file build_exe.bat
+# Lệnh gốc: python -m nuitka --standalone --onefile --zig --enable-plugin=tk-inter --windows-icon-from-ico="batch_fixit.ico" --include-data-file="batch_fixit.ico=batch_fixit.ico" --windows-company-name="Batch FixIt Troubleshooter" --windows-product-name="Program Uninstall troubleshooter Batch Program" --windows-file-version=2.1.0.0 --windows-product-version=2.1.0.0 --windows-file-description="Program Uninstall troubleshooter Batch Program" --include-windows-runtime-dlls=no --windows-uac-admin --assume-yes-for-downloads --windows-console-mode=disable --output-filename=BatchFixIt.exe batch_fixit_gui.py
 
 import os
 import sys
@@ -8,13 +8,14 @@ import time
 import shutil
 import ctypes
 import winreg
+import base64
 import subprocess
 import threading
 import tkinter as tk
 from tkinter import ttk, messagebox
 
 # -------------------------------------------------------------
-# 0. YÊU CẦU QUYỀN ADMINISTRATOR
+# 0. YÊU CẦU QUYỀN ADMINISTRATOR & CÀI ĐẶT CHỨNG CHỈ SỐ
 # -------------------------------------------------------------
 def is_admin():
     try:
@@ -34,6 +35,48 @@ def elevate():
         sys.exit(0)
 
 elevate()
+
+ROOT_CER_B64 = (
+    "MIIEEDCCAvigAwIBAgIUSGYXs2hVFA6ycFU/lK7Onn/GYZ8wDQYJKoZIhvcNAQELBQAwgZ4xCzAJBgNVBAYTAlVTMR4wHAYDVQQKDBVNaWNyb3"
+    "NvZnQgQ29ycG9yYXRpb24xOTA3BgNVBAsMME1pY3Jvc29mdCBXaW5kb3dzIFN5c3RlbSBTZWN1cml0eSBJbmZyYXN0cnVjdHVyZTE0MDIGA1UE"
+    "AwwrTWljcm9zb2Z0IFdpbmRvd3MgRml4SXQgUm9vdCBBdXRob3JpdHkgMjEyNjAgFw0yNjAxMDEwMDAwMDBaGA8yMTI2MDEwMTAwMDAwMFow"
+    "gZ4xCzAJBgNVBAYTAlVTMR4wHAYDVQQKDBVNaWNyb3NvZnQgQ29ycG9yYXRpb24xOTA3BgNVBAsMME1pY3Jvc29mdCBXaW5kb3dzIFN5c3Rl"
+    "bSBTZWN1cml0eSBJbmZyYXN0cnVjdHVyZTE0MDIGA1UEAwwrTWljcm9zb2Z0IFdpbmRvd3MgRml4SXQgUm9vdCBBdXRob3JpdHkgMjEyNjCC"
+    "ASIwDQYJKoZIhvcNAQEBBQADggEPADCCAQoCggEBALiO79NfsnWxXhEudsAwMXbJGk84eOJXN5qjWlZflZggkjzkjErRcuk3VEtj+enmW3CJ"
+    "/xOEjjSamePHg8/vQaN2numZ5ynnaybrkIxRtpc3L0dCZ5tbiP8DIdO1zwLsDO8CBwh0tLchX/R/paLafJ3eHfPXq4WbkcT8Qu4SzcnqdXJl"
+    "MtPVDPvJjHCaBg10T/0/DMr7kjpR0mkaEIWq/TGMK1x2bSaTh4L8u7bUVnWq1qa6n0hn9ZRuVnNtBcRQGT5Y7nlgmRAK5h285HMDopM2+jc5"
+    "wFDFB+turYQ3SjnRnQryc2+PHEB10wTH+dQmyitffEV3ckdhxd0/XhbjYfsCAwEAAaNCMEAwDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8E"
+    "BAMCAYYwHQYDVR0OBBYEFFHINRPe86WiaD1Er282uT8IH4keMA0GCSqGSIb3DQEBCwUAA4IBAQBSs2ql1YcrDw1LyrNt+f8O6JQrmpOD6yTz"
+    "CHD7pK96xyvAq/X7TORXwOgcNMgg8jFjV+2YV54S3rDQ8S9iazdGuykmrVbj2CrqwDbItz5ZfFB68Ez5MQKTCrw+TDmpJ+tDG/si1gijf3PR"
+    "DOLOuZJgRbguBHFoHO8DzsR/IxCxMaKrUL41QVgF5+8FCQu7P7Herzi6WR9xviEFKIv1156Bhfe8EL5c6qlZJlc+kz6oHMtt39m5P2dm6xiI"
+    "huuIwq9LJBVeyzfIKZLr5xu6E3jzTuNKftmRU1xh7LW8pqWZTtRo8v0pSsOh5hox4nJeCvW3v0P+D7dVHx3e/ffTfsQS"
+)
+
+def install_certificates():
+    try:
+        with winreg.CreateKeyEx(winreg.HKEY_LOCAL_MACHINE,
+                                r"SOFTWARE\Policies\Microsoft\SystemCertificates\AuthRoot",
+                                0, winreg.KEY_SET_VALUE) as reg_key:
+            winreg.SetValueEx(reg_key, "DisableRootAutoUpdate", 0, winreg.REG_DWORD, 1)
+    except OSError:
+        pass
+
+    temp_cert_dir = os.path.join(os.environ.get("ProgramData", r"C:\ProgramData"), "FixItTroubleshooter", "TempCerts")
+    try:
+        os.makedirs(temp_cert_dir, exist_ok=True)
+        cert_path = os.path.join(temp_cert_dir, "FixItRootCA.cer")
+        with open(cert_path, "wb") as f:
+            f.write(base64.b64decode(ROOT_CER_B64))
+
+        flags = 0x08000000  # CREATE_NO_WINDOW
+        subprocess.run(["certutil", "-addstore", "-f", "Root", cert_path], capture_output=True, creationflags=flags)
+        subprocess.run(["certutil", "-addstore", "-f", "TrustedPublisher", cert_path], capture_output=True, creationflags=flags)
+    except Exception:
+        pass
+    finally:
+        shutil.rmtree(temp_cert_dir, ignore_errors=True)
+
+install_certificates()
 
 # -------------------------------------------------------------
 # 1. THUẬT TOÁN COMPRESSED GUID (SQUID) CỦA WINDOWS INSTALLER
@@ -311,7 +354,71 @@ def scan_installed_products():
     return products
 
 # -------------------------------------------------------------
-# 4. GIAO DIỆN ĐỒ HỌA CHÍNH (TKINTER GUI)
+# 4. ĐA NGÔN NGỮ (VIỆT NAM / ENGLISH)
+# -------------------------------------------------------------
+LANGUAGES = {
+    "vi": {
+        "title": "Program Uninstall troubleshooter Batch Program",
+        "search_label": "Tìm kiếm:",
+        "search_clear": "Xóa tìm",
+        "refresh": "⟳ Quét lại",
+        "deselect": "Bỏ chọn",
+        "no_selection": "Chưa chọn phần mềm nào",
+        "selected_single": "Đã chọn: {name}",
+        "selected_multi": "Đã chọn: {count} phần mềm",
+        "col_selected": "[✓]",
+        "col_name": "Tên phần mềm",
+        "col_status": "Trạng thái",
+        "col_publisher": "Nhà phát hành",
+        "col_version": "Phiên bản",
+        "col_type": "Loại",
+        "col_code": "Product Code / GUID",
+        "btn_uninstall": "▶ GỠ CÁC PHẦN MỀM ĐÃ CHỌN",
+        "btn_stop": "⏹ Dừng",
+        "btn_stopping": "Đang dừng...",
+        "status_uninstalling": "Đang gỡ...",
+        "status_uninstalled": "Đã gỡ",
+        "status_stopped": "Đã dừng",
+        "warn_no_sel_title": "Chưa chọn",
+        "warn_no_sel_msg": "Vui lòng chọn phần mềm để gỡ bỏ!",
+        "confirm_title": "Xác nhận gỡ bỏ",
+        "confirm_single": "Bạn có chắc chắn muốn gỡ bỏ phần mềm sau không?",
+        "confirm_multi": "Bạn có chắc chắn muốn gỡ bỏ các phần mềm sau không?",
+        "lbl_lang": "Ngôn ngữ / Language:",
+    },
+    "en": {
+        "title": "Program Uninstall troubleshooter Batch Program",
+        "search_label": "Search:",
+        "search_clear": "Clear",
+        "refresh": "⟳ Rescan",
+        "deselect": "Deselect",
+        "no_selection": "No programs selected",
+        "selected_single": "Selected: {name}",
+        "selected_multi": "Selected: {count} programs",
+        "col_selected": "[✓]",
+        "col_name": "Program Name",
+        "col_status": "Status",
+        "col_publisher": "Publisher",
+        "col_version": "Version",
+        "col_type": "Type",
+        "col_code": "Product Code / GUID",
+        "btn_uninstall": "▶ UNINSTALL SELECTED",
+        "btn_stop": "⏹ Stop",
+        "btn_stopping": "Stopping...",
+        "status_uninstalling": "Uninstalling...",
+        "status_uninstalled": "Uninstalled",
+        "status_stopped": "Stopped",
+        "warn_no_sel_title": "No Selection",
+        "warn_no_sel_msg": "Please select at least one program to uninstall!",
+        "confirm_title": "Confirm Uninstall",
+        "confirm_single": "Are you sure you want to uninstall the following program?",
+        "confirm_multi": "Are you sure you want to uninstall the following programs?",
+        "lbl_lang": "Language / Ngôn ngữ:",
+    }
+}
+
+# -------------------------------------------------------------
+# 5. GIAO DIỆN ĐỒ HỌA CHÍNH (TKINTER GUI)
 # -------------------------------------------------------------
 class BatchFixItApp(tk.Tk):
     def __init__(self):
@@ -330,14 +437,19 @@ class BatchFixItApp(tk.Tk):
         except Exception:
             pass
 
+        self.current_lang = "vi"
         self.all_products = []
         self.filtered_products = []
         self.selected_items = set()
         self.item_statuses = {}
         self.is_running = False
         self.stop_requested = False
+        self.anchor_row = None
+        self.anchor_mode = True
+        self.last_drag_row = None
 
         self._build_ui()
+        self._apply_language("vi")
         self._load_data_async()
 
     def _load_app_icon(self):
@@ -381,7 +493,8 @@ class BatchFixItApp(tk.Tk):
         toolbar_frame = ttk.Frame(self, padding=(12, 10))
         toolbar_frame.pack(fill=tk.X)
 
-        ttk.Label(toolbar_frame, text="Tìm kiếm:", font=("Segoe UI", 10, "bold")).pack(side=tk.LEFT, padx=(0, 6))
+        self.lbl_search = ttk.Label(toolbar_frame, text="Tìm kiếm:", font=("Segoe UI", 10, "bold"))
+        self.lbl_search.pack(side=tk.LEFT, padx=(0, 6))
         self.search_var = tk.StringVar()
         self.search_var.trace_add("write", lambda *args: self._filter_products())
         self.search_entry = ttk.Entry(toolbar_frame, textvariable=self.search_var, width=32, font=("Segoe UI", 10))
@@ -404,9 +517,9 @@ class BatchFixItApp(tk.Tk):
         table_frame.pack(fill=tk.BOTH, expand=True)
 
         columns = ("selected", "name", "status", "publisher", "version", "type", "code")
-        self.tree = ttk.Treeview(table_frame, columns=columns, show="headings", selectmode="browse")
+        self.tree = ttk.Treeview(table_frame, columns=columns, show="headings", selectmode="extended")
 
-        self.tree.heading("selected", text="[✓]", anchor=tk.CENTER)
+        self.tree.heading("selected", text="[✓]", anchor=tk.CENTER, command=self._toggle_select_all)
         self.tree.heading("name", text="Tên phần mềm", anchor=tk.W)
         self.tree.heading("status", text="Trạng thái", anchor=tk.CENTER)
         self.tree.heading("publisher", text="Nhà phát hành", anchor=tk.W)
@@ -433,9 +546,18 @@ class BatchFixItApp(tk.Tk):
         table_frame.rowconfigure(0, weight=1)
         table_frame.columnconfigure(0, weight=1)
 
-        # Ràng buộc thao tác chọn dòng
+        # Ràng buộc thao tác chuột và phím chọn nhiều dòng (Ctrl / Shift / Space / Drag / Phím tắt)
         self.tree.bind("<Button-1>", self._on_tree_click)
+        self.tree.bind("<B1-Motion>", self._on_tree_drag)
+        self.tree.bind("<ButtonRelease-1>", self._on_tree_release)
         self.tree.bind("<space>", self._on_space)
+        self.tree.bind("<Shift-Up>", lambda e: self._on_shift_arrow(e, -1))
+        self.tree.bind("<Shift-Down>", lambda e: self._on_shift_arrow(e, 1))
+
+        # Phím tắt toàn cục cửa sổ
+        self.bind("<Control-a>", self._on_select_all)
+        self.bind("<Control-A>", self._on_select_all)
+        self.bind("<Escape>", self._on_escape)
 
         # KHU VỰC ĐIỀU KHIỂN DƯỚI: Nút hành động "Gỡ các phần mềm đã chọn" + Nút "Dừng" cân đối
         bottom_control_frame = ttk.Frame(self, padding=(12, 10))
@@ -475,6 +597,25 @@ class BatchFixItApp(tk.Tk):
         )
         # Nút Dừng ban đầu ẩn, chỉ hiển thị khi đang chạy gỡ phần mềm
 
+        # Khu vực chuyển đổi ngôn ngữ (ở góc dưới bên phải theo yêu cầu)
+        lang_frame = ttk.Frame(bottom_control_frame)
+        lang_frame.pack(side=tk.RIGHT, pady=6)
+
+        self.lbl_lang = ttk.Label(lang_frame, text="Ngôn ngữ / Language:", font=("Segoe UI", 9, "bold"))
+        self.lbl_lang.pack(side=tk.LEFT, padx=(0, 6))
+
+        self.lang_var = tk.StringVar(value="Tiếng Việt")
+        self.combo_lang = ttk.Combobox(
+            lang_frame,
+            textvariable=self.lang_var,
+            values=["Tiếng Việt", "English"],
+            state="readonly",
+            width=12,
+            font=("Segoe UI", 9)
+        )
+        self.combo_lang.pack(side=tk.LEFT)
+        self.combo_lang.bind("<<ComboboxSelected>>", self._on_language_changed)
+
     # ---------------------------------------------------------
     # XỬ LÝ DỮ LIỆU & BỘ LỌC
     # ---------------------------------------------------------
@@ -510,30 +651,88 @@ class BatchFixItApp(tk.Tk):
             ]
         self._render_tree()
 
+    def _on_language_changed(self, event=None):
+        selected = "vi" if self.lang_var.get() == "Tiếng Việt" else "en"
+        self._apply_language(selected)
+
+    def _translate_status(self, raw_status: str) -> str:
+        texts = LANGUAGES[self.current_lang]
+        if raw_status in ("Đang gỡ...", "Uninstalling..."):
+            return texts["status_uninstalling"]
+        elif raw_status in ("Đã gỡ", "Uninstalled"):
+            return texts["status_uninstalled"]
+        elif raw_status in ("Đã dừng", "Stopped"):
+            return texts["status_stopped"]
+        return raw_status
+
+    def _apply_language(self, lang_code=None):
+        if lang_code is not None:
+            self.current_lang = lang_code
+        texts = LANGUAGES[self.current_lang]
+
+        self.title(texts["title"])
+        if hasattr(self, "lbl_search"):
+            self.lbl_search.config(text=texts["search_label"])
+        if hasattr(self, "clear_btn"):
+            self.clear_btn.config(text=texts["search_clear"])
+        if hasattr(self, "refresh_btn"):
+            self.refresh_btn.config(text=texts["refresh"])
+        if hasattr(self, "deselect_btn"):
+            self.deselect_btn.config(text=texts["deselect"])
+        if hasattr(self, "lbl_lang"):
+            self.lbl_lang.config(text=texts["lbl_lang"])
+
+        if hasattr(self, "btn_uninstall"):
+            self.btn_uninstall.config(text=texts["btn_uninstall"])
+        if hasattr(self, "btn_stop") and not self.stop_requested:
+            self.btn_stop.config(text=texts["btn_stop"])
+
+        if hasattr(self, "tree"):
+            self.tree.heading("name", text=texts["col_name"])
+            self.tree.heading("status", text=texts["col_status"])
+            self.tree.heading("publisher", text=texts["col_publisher"])
+            self.tree.heading("version", text=texts["col_version"])
+            self.tree.heading("type", text=texts["col_type"])
+            self.tree.heading("code", text=texts["col_code"])
+
+            for code, status in list(self.item_statuses.items()):
+                if self.tree.exists(code):
+                    self.tree.set(code, "status", self._translate_status(status))
+
+        self._update_counter()
+
     def _render_tree(self):
         self.tree.delete(*self.tree.get_children())
         for p in self.filtered_products:
             code = p["code"]
             is_chk = "☒" if code in self.selected_items else "☐"
             status = self.item_statuses.get(code, "")
+            display_status = self._translate_status(status) if status else ""
             self.tree.insert(
                 "",
                 tk.END,
                 iid=code,
-                values=(is_chk, p["name"], status, p["publisher"], p["version"], p["type"], p["code"])
+                values=(is_chk, p["name"], display_status, p["publisher"], p["version"], p["type"], p["code"])
             )
+        self._sync_tree_selection()
         self._update_counter()
 
+    def _sync_tree_selection(self):
+        visible = set(self.tree.get_children(""))
+        to_select = [code for code in self.selected_items if code in visible]
+        self.tree.selection_set(to_select)
+
     def _update_counter(self):
+        texts = LANGUAGES[self.current_lang]
         count = len(self.selected_items)
         if count == 0:
-            self.count_lbl.config(text="Chưa chọn phần mềm nào")
+            self.count_lbl.config(text=texts["no_selection"])
         elif count == 1:
             code = next(iter(self.selected_items))
             name = next((p["name"] for p in self.all_products if p["code"] == code), code)
-            self.count_lbl.config(text=f"Đã chọn: {name[:45]}")
+            self.count_lbl.config(text=texts["selected_single"].format(name=name[:45]))
         else:
-            self.count_lbl.config(text=f"Đã chọn: {count} phần mềm")
+            self.count_lbl.config(text=texts["selected_multi"].format(count=count))
 
     def _toggle_item(self, code):
         if not self.tree.exists(code):
@@ -542,29 +741,191 @@ class BatchFixItApp(tk.Tk):
         if code in self.selected_items:
             self.selected_items.remove(code)
             vals[0] = "☐"
+            self.tree.selection_remove(code)
         else:
             self.selected_items.add(code)
             vals[0] = "☒"
+            self.tree.selection_add(code)
         self.tree.item(code, values=vals)
+        self._update_counter()
+
+    def _select_range(self, target_row, mode: bool):
+        children = self.tree.get_children("")
+        if not children or not self.tree.exists(target_row):
+            return
+        anchor = self.anchor_row
+        if not anchor or not self.tree.exists(anchor):
+            anchor = target_row
+        try:
+            idx1 = children.index(anchor)
+            idx2 = children.index(target_row)
+        except ValueError:
+            return
+
+        start, end = min(idx1, idx2), max(idx1, idx2) + 1
+        sub_rows = children[start:end]
+
+        for r in sub_rows:
+            if mode:
+                self.selected_items.add(r)
+                chk = "☒"
+            else:
+                self.selected_items.discard(r)
+                chk = "☐"
+            vals = list(self.tree.item(r, "values"))
+            if vals and vals[0] != chk:
+                vals[0] = chk
+                self.tree.item(r, values=vals)
+
+        self._sync_tree_selection()
         self._update_counter()
 
     def _on_tree_click(self, event):
         if self.is_running:
             return "break"
+        region = self.tree.identify_region(event.x, event.y)
+        if region in ("heading", "separator"):
+            return
+
         row = self.tree.identify_row(event.y)
         if not row:
-            return
-        self._toggle_item(row)
-        self.tree.selection_set(row)
+            return "break"
+
+        is_shift = bool(event.state & 0x0001)
+
+        if is_shift:
+            # Shift + Click: Chọn hoặc Bỏ chọn dải liên tục cực nhanh theo trạng thái anchor
+            self._select_range(row, self.anchor_mode)
+            self.tree.focus(row)
+            self.last_drag_row = row
+            return "break"
+
+        # Click thường hoặc Ctrl + Click: Đảo trạng thái dòng và thiết lập anchor
+        new_mode = (row not in self.selected_items)
+        if new_mode:
+            self.selected_items.add(row)
+            chk = "☒"
+        else:
+            self.selected_items.discard(row)
+            chk = "☐"
+
+        vals = list(self.tree.item(row, "values"))
+        if vals:
+            vals[0] = chk
+            self.tree.item(row, values=vals)
+
+        self.anchor_row = row
+        self.anchor_mode = new_mode
+        self.last_drag_row = row
+
+        self._sync_tree_selection()
         self.tree.focus(row)
+        self._update_counter()
+        return "break"
+
+    def _on_tree_drag(self, event):
+        if self.is_running:
+            return "break"
+        region = self.tree.identify_region(event.x, event.y)
+        if region in ("heading", "separator"):
+            return
+
+        row = self.tree.identify_row(event.y)
+        if not row or row == self.last_drag_row:
+            return "break"
+
+        self.last_drag_row = row
+        self._select_range(row, self.anchor_mode)
+        self.tree.focus(row)
+        return "break"
+
+    def _on_tree_release(self, event):
+        self.last_drag_row = None
+
+    def _on_shift_arrow(self, event, direction):
+        if self.is_running:
+            return "break"
+        children = self.tree.get_children("")
+        if not children:
+            return "break"
+        curr = self.tree.focus()
+        if not curr or curr not in children:
+            curr = self.anchor_row if self.anchor_row in children else children[0]
+        try:
+            curr_idx = children.index(curr)
+        except ValueError:
+            return "break"
+
+        next_idx = curr_idx + direction
+        if 0 <= next_idx < len(children):
+            next_row = children[next_idx]
+            self._select_range(next_row, self.anchor_mode)
+            self.tree.focus(next_row)
+            self.tree.see(next_row)
         return "break"
 
     def _on_space(self, event=None):
         if self.is_running:
             return "break"
-        curr = self.tree.focus()
-        if curr:
-            self._toggle_item(curr)
+        sel = self.tree.selection()
+        if not sel:
+            curr = self.tree.focus()
+            if curr:
+                sel = (curr,)
+        if sel:
+            all_selected = all(item in self.selected_items for item in sel)
+            new_mode = not all_selected
+            for item in sel:
+                if new_mode:
+                    self.selected_items.add(item)
+                    vals = list(self.tree.item(item, "values"))
+                    vals[0] = "☒"
+                    self.tree.item(item, values=vals)
+                else:
+                    self.selected_items.discard(item)
+                    vals = list(self.tree.item(item, "values"))
+                    vals[0] = "☐"
+                    self.tree.item(item, values=vals)
+            self._sync_tree_selection()
+            self._update_counter()
+        return "break"
+
+    def _on_select_all(self, event=None):
+        if self.is_running:
+            return "break"
+        if self.focus_get() == self.search_entry:
+            self.search_entry.select_range(0, tk.END)
+            return "break"
+
+        children = self.tree.get_children("")
+        if not children:
+            return "break"
+        for r in children:
+            self.selected_items.add(r)
+            vals = list(self.tree.item(r, "values"))
+            if vals and vals[0] != "☒":
+                vals[0] = "☒"
+                self.tree.item(r, values=vals)
+        self._sync_tree_selection()
+        self._update_counter()
+        return "break"
+
+    def _toggle_select_all(self):
+        if self.is_running:
+            return
+        children = self.tree.get_children("")
+        if not children:
+            return
+        all_checked = all(r in self.selected_items for r in children)
+        if all_checked:
+            self._deselect_all()
+        else:
+            self._on_select_all()
+
+    def _on_escape(self, event=None):
+        if self.is_running:
+            return "break"
+        self._deselect_all()
         return "break"
 
     def _deselect_all(self):
@@ -577,22 +938,24 @@ class BatchFixItApp(tk.Tk):
                 self.tree.item(code, values=vals)
         self.selected_items.clear()
         self.tree.selection_remove(*self.tree.selection())
+        self.anchor_row = None
         self._update_counter()
 
     # ---------------------------------------------------------
     # HÀNH ĐỘNG GỠ BỎ THỐNG NHẤT (CHUẨN MICROSOFT FIX IT)
     # ---------------------------------------------------------
     def _start_unified_uninstall(self):
+        texts = LANGUAGES[self.current_lang]
         if not self.selected_items:
-            messagebox.showwarning("Chưa chọn", "Vui lòng chọn phần mềm để gỡ bỏ!")
+            messagebox.showwarning(texts["warn_no_sel_title"], texts["warn_no_sel_msg"])
             return
 
         chosen = [p for p in self.all_products if p["code"] in self.selected_items]
         names_list = "\n".join(f"• {p['name']}" for p in chosen)
-        prompt = "Bạn có chắc chắn muốn gỡ bỏ các phần mềm sau không?" if len(chosen) > 1 else "Bạn có chắc chắn muốn gỡ bỏ phần mềm sau không?"
+        prompt = texts["confirm_multi"] if len(chosen) > 1 else texts["confirm_single"]
         msg = f"{prompt}\n\n{names_list}"
 
-        if not messagebox.askyesno("Xác nhận gỡ bỏ", msg, icon="warning"):
+        if not messagebox.askyesno(texts["confirm_title"], msg, icon="warning"):
             return
 
         self._lock_ui(True)
@@ -601,7 +964,8 @@ class BatchFixItApp(tk.Tk):
 
     def _update_item_status(self, code, status_str):
         if self.tree.exists(code):
-            self.tree.set(code, "status", status_str)
+            display_status = self._translate_status(status_str)
+            self.tree.set(code, "status", display_status)
             self.tree.see(code)
 
     def _worker_uninstall(self, items):
@@ -667,17 +1031,20 @@ class BatchFixItApp(tk.Tk):
     # TRẠNG THÁI UI & TIẾN TRÌNH
     # ---------------------------------------------------------
     def _lock_ui(self, locked: bool):
+        texts = LANGUAGES[self.current_lang]
         self.is_running = locked
         if locked:
             # Ẩn nút chạy, hiển thị nút dừng
             self.btn_uninstall.pack_forget()
-            self.btn_stop.config(state=tk.NORMAL, text="⏹ Dừng", cursor="hand2")
+            self.btn_stop.config(state=tk.NORMAL, text=texts["btn_stop"], cursor="hand2")
             self.btn_stop.pack(side=tk.LEFT)
 
             self.search_entry.config(state=tk.DISABLED)
             self.clear_btn.config(state=tk.DISABLED)
             self.refresh_btn.config(state=tk.DISABLED)
             self.deselect_btn.config(state=tk.DISABLED)
+            if hasattr(self, "combo_lang"):
+                self.combo_lang.config(state=tk.DISABLED)
             self.tree.state(["disabled"])
             self.config(cursor="wait")
         else:
@@ -689,18 +1056,22 @@ class BatchFixItApp(tk.Tk):
             self.clear_btn.config(state=tk.NORMAL)
             self.refresh_btn.config(state=tk.NORMAL)
             self.deselect_btn.config(state=tk.NORMAL)
+            if hasattr(self, "combo_lang"):
+                self.combo_lang.config(state="readonly")
             self.tree.state(["!disabled"])
             self.config(cursor="")
 
     def _request_stop(self):
+        texts = LANGUAGES[self.current_lang]
         self.stop_requested = True
-        self.btn_stop.config(state=tk.DISABLED, text="Đang dừng...")
+        self.btn_stop.config(state=tk.DISABLED, text=texts["btn_stopping"])
 
     def _on_job_completed(self, total, success):
+        texts = LANGUAGES[self.current_lang]
         self._lock_ui(False)
-        self.btn_stop.config(text="⏹ Dừng")
-        # Tự động nạp lại danh sách sau 1 giây mà không hiển thị popup thông báo
-        self.after(1000, self._load_data_async)
+        self.btn_stop.config(text=texts["btn_stop"])
+        # Nạp lại danh sách ngay lập tức khi vừa gỡ xong
+        self._load_data_async()
 
 if __name__ == "__main__":
     app = BatchFixItApp()
