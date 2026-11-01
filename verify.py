@@ -228,7 +228,7 @@ def run_ruff_linter(py_files: list[Path]) -> bool:
                 "check",
                 "--preview",
                 "--select",
-                "E,W,F,BLE,A,ARG,B,SIM,S,RUF,PLR6301",
+                "E,W,F,BLE,A,ARG,B,SIM,S,RUF,PLR6301,RET",
                 "--ignore",
                 "F401,S404,S603,S607",
                 *file_strs,
@@ -363,6 +363,55 @@ def run_deep_ast_inspections(py_files: list[Path]) -> bool:
             ):
                 msg = "Unresolved attribute reference 'value' for class 'stmt'"
                 file_issues.append((node.lineno, msg))
+
+        if file_path.name != SCRIPT_NAME:
+            for node in ast.walk(tree):
+                if (
+                    isinstance(node, ast.Attribute)
+                    and isinstance(node.value, ast.Attribute)
+                    and isinstance(node.value.value, ast.Attribute)
+                    and getattr(node.value.value, "attr", None) == "windll"
+                ):
+                    msg = f"Cannot find reference '{node.attr}' in '_DLLT'"
+                    file_issues.append((node.lineno, msg))
+
+            for node in ast.walk(tree):
+                if (
+                    isinstance(node, ast.Constant)
+                    and isinstance(node.value, str)
+                    and "\\}" in node.value
+                ):
+                    msg = "Redundant character escape '\\}' in RegExp"
+                    file_issues.append((node.lineno, msg))
+
+            for fnode in ast.walk(tree):
+                if isinstance(fnode, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    rets = [r for r in ast.walk(fnode) if isinstance(r, ast.Return)]
+                    has_expr = any(r.value is not None for r in rets)
+                    has_bare = any(r.value is None for r in rets)
+                    if has_expr and has_bare:
+                        msg = "'return' without value is inconsistent with other paths"
+                        for r in rets:
+                            if r.value is None:
+                                file_issues.append((r.lineno, msg))
+
+            for fnode in ast.walk(tree):
+                if isinstance(fnode, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    outer_vars = set()
+                    for c in ast.walk(fnode):
+                        if isinstance(c, ast.Assign) and c != fnode:
+                            for t in c.targets:
+                                if isinstance(t, ast.Name):
+                                    outer_vars.add(t.id)
+                    for inner in ast.walk(fnode):
+                        if (
+                            isinstance(inner, (ast.FunctionDef, ast.AsyncFunctionDef))
+                            and inner != fnode
+                        ):
+                            for arg in inner.args.args:
+                                if arg.arg in outer_vars:
+                                    msg = f"Shadows name '{arg.arg}' from outer scope"
+                                    file_issues.append((arg.lineno, msg))
 
         try:
             tokens = list(tokenize.tokenize(io.BytesIO(src.encode("utf-8")).readline))
